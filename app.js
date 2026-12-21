@@ -3,27 +3,22 @@ import bodyParser from 'body-parser';
 import cron from 'node-cron';
 
 import { reduceChangesets } from './lib/delta-util';
-import { decisionmakingFlowFromSubjectUri, outOfSyncDecisionmakingFlows } from './lib/util-queries';
-import { syncFieldsForDecisionmakingFlowInGraph } from './lib/decisionmaking-flow-field-queries';
+import { findDecisionMakingFlowForSubcase, syncGovFieldsForDecisionMakingFlow, syncOutdatedDecisionMakingFlows } from './lib/decisionmaking-flow-field-queries';
 
 const ALLOWED_DELTA_SIZE = process.env.ALLOWED_DELTA_SIZE || '100mb';
-const CRON_PATTERN = process.env.CRON_PATTERN || '0 0 * * *';
-
-async function syncOutOfSyncDecisionmakingFlows () {
-  const decisionmakingFlowUris = await outOfSyncDecisionmakingFlows();
-  console.log(`Found ${decisionmakingFlowUris.length} decisionmaking flows with gov-fields out of sync with their subcases`);
-  for (const uri of decisionmakingFlowUris) {
-    await syncFieldsForDecisionmakingFlowInGraph(uri);
-  }
-  return decisionmakingFlowUris.length;
-}
+const CRON_PATTERN = process.env.CRON_PATTERN || '0 * * * *';
 
 cron.schedule(CRON_PATTERN, async () => {
   try {
     console.log(`[cron] Running gov-field sync (pattern: ${CRON_PATTERN})...`);
-    await syncOutOfSyncDecisionmakingFlows();
-    console.log('[cron] Gov-field sync completed.');
+    const response = await fetch('http://localhost/run', { method: 'POST' });
+    if (response.ok) {
+      console.log('[cron] Gov-field sync completed.');
+    } else {
+      throw new Error(`POST /run responded with status ${response.status}`);
+    }
   } catch (err) {
+    console.error('[cron] Gov-field sync failed:', err);
     console.trace(err);
   }
 });
@@ -31,7 +26,7 @@ cron.schedule(CRON_PATTERN, async () => {
 app.post('/run', async (req, res, next) => {
   try {
     console.log('Running gov-field sync...');
-    const count = await syncOutOfSyncDecisionmakingFlows();
+    const count = await syncOutdatedDecisionMakingFlows();
     console.log('Gov-field sync completed.');
     return res.status(200).send({ message: `Gov-field sync completed. Synced ${count} decisionmaking flows.` });
   } catch (err) {
@@ -60,7 +55,7 @@ app.post('/delta', bodyParser.json({ limit: ALLOWED_DELTA_SIZE }), async (req, r
   const decisionmakingFlowUris = new Set();
 
   for (const subjectUri of subjectUris) {
-    const decisionmakingFlow = await decisionmakingFlowFromSubjectUri(subjectUri);
+    const decisionmakingFlow = await findDecisionMakingFlowForSubcase(subjectUri);
     if (decisionmakingFlow) {
       decisionmakingFlowUris.add(decisionmakingFlow);
     }
@@ -68,8 +63,7 @@ app.post('/delta', bodyParser.json({ limit: ALLOWED_DELTA_SIZE }), async (req, r
 
   // process resource by resource, updating the collection on decisionmakingFlow
   for (const uri of decisionmakingFlowUris) {
-    await syncFieldsForDecisionmakingFlowInGraph(uri);
-    decisionmakingFlowUris.delete(uri);
+    await syncGovFieldsForDecisionMakingFlow(uri);
   }
 });
 

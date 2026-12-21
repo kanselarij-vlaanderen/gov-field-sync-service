@@ -16,7 +16,7 @@ The following environment variables can be configured:
 | Name                 | Description                                                                   | Default       |
 |----------------------|-------------------------------------------------------------------------------|---------------|
 | `ALLOWED_DELTA_SIZE` | Maximum size of an incoming delta message body                                | `100mb`       |
-| `CRON_PATTERN`       | Cron pattern for the periodic repair of out-of-sync government fields (see `POST /run`) | `0 0 * * *` |
+| `CRON_PATTERN`       | Cron pattern for the periodic repair of out-of-sync government fields (see `POST /run`) | `0 * * * *` |
 
 Use following snippet in delta-notifier config:
 ```js
@@ -49,7 +49,7 @@ Internal endpoint for receiving deltas from the [delta-notifier](https://github.
 
 Repairs government fields that got out of sync, e.g. because deltas were lost or not received by the service. The service looks up all decision-flows whose government fields differ from the union of the government fields of their subcases (a field of a subcase is missing on the decision-flow, or the decision-flow has a field none of its subcases has) and re-syncs only those decision-flows. Decision-flows that are already in sync are not touched.
 
-The same repair runs periodically in the background according to `CRON_PATTERN`.
+The same repair runs periodically in the background according to `CRON_PATTERN`, which defaults to hourly. The cron job calls `POST /run` on the service itself rather than invoking the sync directly, so the endpoint and the periodic repair always run identical logic.
 
 Responds with `200` once the sync has finished:
 ```json
